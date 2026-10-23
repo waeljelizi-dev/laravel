@@ -3,12 +3,27 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Enums\PostStatus;
 use App\Models\Post;
 use App\Models\Tag;
 use App\Models\Category;
 use Illuminate\View\View;
+use App\Http\Requests\StorePostRequest;
+use App\Http\Requests\UpdatePostRequest;
+use Illuminate\Http\RedirectResponse;
+use App\Services\ImageService;
+use App\Events\PostPublished;
+use App\Jobs\ProcessCoverImage;
+use App\Services\CacheService;
+use Illuminate\Support\Facades\Cache;
+
 class PostController extends Controller
 {
+
+    public function __construct(
+        private ImageService $imageService,
+        private CacheService $cache
+    ) {}
     /**
      * Display a listing of the resource.
      */
@@ -59,14 +74,21 @@ class PostController extends Controller
                       ->get();
                       
         */
-
-        $posts = Post::query()
+        //Only cache the simple index - bypass cache for filtered requests
+        if($request->hasAny(['search', 'category', 'tag', 'sort'])){
+            //Filtered request - always fresh from DB
+             $posts = Post::query()
             // ✅ Eager load everything the view needs — 4 extra queries total
             // NOT N queries per post
-            ->with([
-                'author'   => fn($q) => $q->select('id', 'name', 'avatar'),
+            /*->with([
+                'author.profile'   => fn($q) => $q->select('id', 'name', 'avatar'),
                 'category' => fn($q) => $q->select('id', 'name', 'slug', 'color'),
                 'tags'     => fn($q) => $q->select('id', 'name', 'slug', 'color'),
+            ])*/
+            ->with([
+                'author.profile',  // ← dot notation loads profile too
+                'category',
+                'tags',
             ])
             // ✅ Count without loading all comments
             ->withCount('comments')
@@ -83,8 +105,22 @@ class PostController extends Controller
             ->latest('published_at')
             ->paginate(12)
             ->withQueryString();
+        }else{
+            // No filters — use cache
+            $posts = Cache::remember(
+                'posts.index:page:' . $request->get('page', 1),
+                300,
+                fn() => Post::with('author.profile', 'category', 'tags')
+                            ->withCount('comments')
+                            ->published()
+                            ->latest('published_at')
+                            ->paginate(12)
+            );
+        }
 
-        $categories = Category::query()
+       
+
+        /*$categories = Category::query()
                     ->whereHas('publishedPosts')
                     ->withCount('publishedPosts')
                     ->ordered()
@@ -93,32 +129,125 @@ class PostController extends Controller
         $popularTags = Tag::withCount('posts')
                           ->orderByDesc('posts_count')
                           ->take(10)
-                          ->get();
+                          ->get();*/
+    
+        $categories = $this->cache->getCategories();
+        $popularTags = $this->cache->getPopularTags();
         
-        //fake authenticated user
-        $user = (object)[
-            'name'=>'Web pro',
-            'isAdmin' => true,
-            'isSubscribed' => false
-        ];
+        
         //pass data to the view using compact
-        return view('posts.index',compact('posts','user','categories', 'popularTags'));
+        return view('posts.index',compact('posts','categories', 'popularTags'));
     }
 
     /**
      * Show the form for creating a new resource.
      */
-    public function create()
+    public function create(): View
     {
-        //
+        $this->authorize('create', Post::class);
+
+        $categories = Category::ordered()->get();
+        $tags       = Tag::orderBy('name')->get();
+
+        return view('posts.create', compact('categories', 'tags'));
+    }
+
+
+    private function handleCoverImageUpload(
+        Request $request,
+        ?string $existingImage = null
+    ): ?string {
+        if (! $request->hasFile('cover_image')) {
+            return $existingImage; // no new file — keep existing
+        }
+
+        if (! $request->file('cover_image')->isValid()) {
+            return $existingImage; // invalid upload — keep existing
+        }
+
+        // Delete old cover if replacing
+        if ($existingImage) {
+            \Storage::disk('public')->delete($existingImage);
+        }
+
+        // Store the new cover
+        return $request
+            ->file('cover_image')
+            ->store('covers', 'public');
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function store(Request $request)
+    public function store(StorePostRequest $request): RedirectResponse
     {
-        //
+        /*$this->authorize('create', Post::class);
+
+        $validated = $request->validate([
+            'title'       => ['required', 'string', 'max:255', 'unique:posts,title'],
+            'body'        => ['required', 'string', 'min:50'],
+            'category_id' => ['required', 'exists:categories,id'],
+            'excerpt'     => ['nullable', 'string', 'max:500'],
+            'cover_image' => ['nullable', 'image', 'max:2048'],
+            'tags'        => ['nullable', 'array'],
+            'tags.*'      => ['exists:tags,id'],
+            'status'      => ['required', 'in:draft,published'],
+            'allow_comments' => ['boolean'],
+            'meta_title'        => ['nullable', 'string', 'max:255'],
+            'meta_description'  => ['nullable', 'string', 'max:500'],
+        ]);*/
+
+        // $request->validated() returns ONLY the fields that passed
+        // validation — nothing extra, nothing missing
+        $validated = $request->validated();
+
+        //$validated['cover_image'] = $this->handleCoverImageUpload($request);
+
+        // Handle cover image upload
+        if ($request->hasFile('cover_image')) {
+            /*$validated['cover_image'] = $request
+                ->file('cover_image')
+                ->store('covers', 'public');*/
+            /*$validated['cover_image'] = $this->imageService->storeCover(
+                $request->file('cover_image')
+            );*/
+
+            $rawPath = $request->file('cover_image')
+                ->store('covers/raw', 'public');
+            $validated['cover_image'] = $rawPath; //temporary raw path
+        }
+
+        // Always set the author to the logged-in user
+        // Never trust a client-provided user_id
+        $validated['user_id'] = auth()->id();
+
+        // Set published_at when publishing
+        if ($validated['status'] === 'published') {
+            $validated['published_at'] = now();
+        }
+
+        $post = Post::create($validated);
+
+        // Sync tags through pivot table
+        if (!empty($validated['tags'])) {
+            $post->tags()->sync($validated['tags']);
+        }
+
+
+        //Process the cover image in the background
+        if(isset($rawPath)){
+            ProcessCoverImage::dispatch($post, $rawPath);
+            //Job will update $post->cover_image when done
+            //Until then the raw path is used (still valid URL)
+        }
+
+        //Fire the published event if publishing
+        if($post->is_published){
+            \App\Events\PostPublished::dispatch($post->load('author'));
+        }
+        return redirect()
+            ->route('posts.show', $post)
+            ->with('success', "Post \"{$post->title}\" created successfully.");
     }
 
     /**
@@ -148,30 +277,59 @@ class PostController extends Controller
         ])->findOrFail($id);
         
         */
-        //-------------------------------------------------------
-        // Load all relationships needed for the show page in one go
-        $post->load([
-            'author',         // author + their profile
-            'category',
-            'tags',
-            'approvedComments' => fn($q) => $q
-                ->with('author')      // nested — comment authors
-                ->withCount('replies')
-                ->latest(),
-        ]);
 
-        // Increment view count atomically
-        $post->increment('views_count');
+        // 404 if draft and not the author or admin
+        if ($post->status !== PostStatus::Published) {
+            abort_unless(
+                auth()->check() && (
+                    auth()->id() === $post->user_id ||
+                    auth()->user()->is_admin
+                ),
+                404
+            );
+        }
 
-        // Related posts — same category, not this one
-        $related = Post::published()
-            ->with(['author' => fn($q) => $q->select('id', 'name', 'avatar')])
-            ->withCount('comments')
-            ->forCategory($post->category_id)
-            ->where('id', '!=', $post->id)
-            ->latest('published_at')
-            ->take(3)
-            ->get();
+
+        //Use cached version for published posts
+        if($post->is_published){
+            $post = $this->cache->getPost($post->slug);
+        }else{
+            //-------------------------------------------------------
+            // Load everything the view needs — no lazy loading
+            $post->load([
+                'author.profile',
+                'category',
+                'tags',
+                'approvedComments' => fn($q) => $q
+                    ->with('author.profile')
+                    ->withCount('replies')
+                    ->whereNull('parent_id') // top-level only
+                    ->latest(),
+            ]);
+        }
+
+        /*// Increment view count atomically
+        $post->increment('views_count');*/
+
+        // Don't cache view count increments
+        // Use atomic DB increment — not affected by cache
+        \DB::table('posts')
+           ->where('id', $post->id)
+           ->increment('views_count');
+
+        /*// Related posts — same category, not this one
+        $related = Post::with(['author.profile', 'category'])
+                   ->withCount('comments')
+                   ->published()
+                   ->where('id', '!=', $post->id)
+                   ->when($post->category_id,
+                       fn($q) => $q->forCategory($post->category_id)
+                   )
+                   ->latest('published_at')
+                   ->take(3)
+                   ->get();*/
+                   
+        $related = $this->cache->getRelatedPosts($post);
 
 
         return view('posts.show', compact('post', 'related'));
@@ -180,24 +338,108 @@ class PostController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(string $id)
+    public function edit(Post $post): View
     {
-        //
+        $this->authorize('update', $post);
+
+        $categories = Category::ordered()->get();
+        $tags       = Tag::orderBy('name')->get();
+
+        // Load tags so we know which ones are already selected
+        $post->loadMissing('tags');
+
+        return view('posts.edit', compact('post', 'categories', 'tags'));
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, string $id)
+    public function update(UpdatePostRequest $request, Post $post): RedirectResponse
     {
-        //
+        /*$this->authorize('update', $post);
+
+        $validated = $request->validate([
+            'title'       => [
+                'required', 'string', 'max:255',
+                // Unique but ignore this post's own title
+                \Illuminate\Validation\Rule::unique('posts', 'title')->ignore($post->id),
+            ],
+            'body'              => ['required', 'string', 'min:50'],
+            'category_id'       => ['required', 'exists:categories,id'],
+            'excerpt'           => ['nullable', 'string', 'max:500'],
+            'cover_image'       => ['nullable', 'image', 'max:2048'],
+            'tags'              => ['nullable', 'array'],
+            'tags.*'            => ['exists:tags,id'],
+            'status'            => ['required', 'in:draft,published'],
+            'allow_comments'    => ['boolean'],
+            'meta_title'        => ['nullable', 'string', 'max:255'],
+            'meta_description'  => ['nullable', 'string', 'max:500'],
+        ]);*/
+
+        $wasPublished = $post->is_published;
+
+        //Authorization already handled in UpdatePostRequest::authorize()
+        //Validation already ran $request->validated() is clean data
+        $validated = $request->validated();
+
+        /*$validated['cover_image'] = $this->handleCoverImageUpload(
+                $request,
+                $post->cover_image //pass existing so it's deleted if replaced
+        );*/
+        // Handle cover image — only update if a new one was uploaded
+        if ($request->hasFile('cover_image')) {
+            /*// Delete the old one first
+            if ($post->cover_image) {
+                \Illuminate\Support\Facades\Storage::disk('public')
+                    ->delete($post->cover_image);
+            }
+
+            $validated['cover_image'] = $request
+                ->file('cover_image')
+                ->store('covers', 'public');*/
+
+            $validated['cover_image'] = $this->imageService->storeCover(
+                $request->file('cover_image'),
+                $post->cover_image // old cover — gets deleted
+            );
+        }
+
+        // If publishing for the first time — set published_at
+        if ($validated['status'] === 'published' && is_null($post->published_at)) {
+            $validated['published_at'] = now();
+        }
+
+        // If going back to draft — clear published_at
+        if($validated['status'] === 'draft') {
+            $validated['published_at'] = null;
+        }
+
+        $post->update($validated);
+
+        // Sync tags — detaches removed, attaches new ones
+        $post->tags()->sync($validated['tags'] ?? []);
+
+        //Only fires when the post is published
+        if(! $wasPublished && $post->fresh()->is_published) {
+            PostPublished::dispatch($post->fresh()->load('author'));
+        }
+        return redirect()
+            ->route('posts.show', $post)
+            ->with('success', 'Post updated successfully.');
     }
 
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(string $id)
+    public function destroy(Post $post): RedirectResponse
     {
-        //
+        $this->authorize('delete', $post);
+        //Delete cover image from disk
+        $this->imageService->delete($post->cover_image);
+        $post->delete();
+
+        return redirect()
+            ->route('posts.index')
+            ->with('success', 'Post deleted.');
     }
 }

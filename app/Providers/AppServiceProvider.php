@@ -4,6 +4,21 @@ namespace App\Providers;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use App\Policies\PostPolicy;
+use App\Policies\CommentPolicy;
+use App\Models\User;
+use App\Models\Post;
+use App\Models\Category;
+use Illuminate\Auth\Events\Registered;
+use Illuminate\Support\Facades\Event;
+use App\Listeners\FlushPostCache;
+use App\Listeners\SendPostPublishedNotification;
+use App\Listeners\NotifyPostAuthor;
+use App\Events\PostPublished;
+use App\Events\CommentPosted;
+use App\Observers\CategoryObserver;
+use App\Observers\PostObserver;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,6 +38,56 @@ class AppServiceProvider extends ServiceProvider
 
         Model::preventLazyLoading(!app()->isProduction());
 
+        //Observer
+        Post::observe(PostObserver::class);
+        Category::observe(CategoryObserver::class);
+
+        // ── Policies ───────────────────────────────────────────
+        Gate::policy(Post::class,    PostPolicy::class);
+        Gate::policy(Comment::class, CommentPolicy::class);
+
+        // ── Gates ──────────────────────────────────────────────
+
+        // Super-admin bypass — runs before every gate AND policy
+        // Return true to grant everything, null to continue checking
+        Gate::before(function (User $user, string $ability) {
+            // Super admins bypass all gates and policies
+            if ($user->role->value === 'super_admin') {
+                return true;
+            }
+            // Returning null means: continue to the gate/policy
+        });        
+
+        Gate::define('update', function(User $user, Post $post){
+            return $user->is_admin || ($user->is_editor && $user->id === $post->user_id);
+        });
+
+
+        // Can user access the admin panel?
+        Gate::define('access-admin', function (User $user) {
+            return $user->is_admin;
+        });
+
+        // Can user publish posts? (editors and admins)
+        Gate::define('publish-posts', function (User $user) {
+            return $user->is_editor;
+        });
+
+        // Can user moderate comments?
+        Gate::define('moderate-comments', function (User $user) {
+            return $user->is_editor;
+        });
+
+        // Can user view the analytics dashboard?
+        Gate::define('view-analytics', function (User $user) {
+            return $user->is_admin;
+        });
+
+        // Can user manage other users?
+        Gate::define('manage-users', function (User $user) {
+            return $user->is_admin;
+        });
+
         View::share('user', (object)[
             'name' => 'Web Pro',
             'isAdmin' => true,
@@ -37,7 +102,7 @@ class AppServiceProvider extends ServiceProvider
                 (object)['title'=>'Welcome to the platform', 'body'=> 'Thanks for joining us!'],
             ]);*/
          
-            $notifications = collect([
+            /*$notifications = collect([
                 (object)[
                     'type'=>'comment',
                     'title' => 'John replied to your post',
@@ -74,17 +139,38 @@ class AppServiceProvider extends ServiceProvider
                     'read'=>false
                 ],
 
-            ]);
+            ]);*/
+            
             // Now — real database query
-            /*$notifications = auth()->check()
-            ? auth()->user()
-                    ->notifications()
-                    ->latest()
-                    ->take(10)
-                    ->get()
-            : collect(); // empty collection for guests*/
+            $notifications = auth()->check()
+                ? auth()->user()
+                        ->notifications()
+                        ->latest()
+                        ->take(10)
+                        ->get()
+                : collect();
 
             $view->with('notifications', $notifications);
         });
+
+
+        //Map events to listeners explicitly
+        /*Event::listen(
+            PostPublished::class,
+            FlushPostCache::class
+        );
+        Event::listen(
+            PostPublished::class,
+            SendPostPublishedNotification::class
+        );
+        Event::listen(CommentPosted::class, NotifyPostAuthor::class);*/
+
+        //Listen to Laravel's built-in Registered event
+        //Fires automatically when a new user registers
+        /*Event::listen(Registered::class, function($event){
+            //$event->user is the newly registered User
+            \Log::info('New user registered', ['id'=>$event->user->id]);
+        });*/
+
     }
 }

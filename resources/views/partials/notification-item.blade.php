@@ -1,15 +1,16 @@
-{{-- $item comes from @each - its one notification object --}}
-@php 
+{{-- resources/views/partials/notification-item.blade.php --}}
+
+{{-- $item is one Notification model from @each --}}
+
+@php
     $componentMap = [
         'comment' => 'notifications.comment',
-        'like' => 'notifications.like',
-        'follow' => 'notifications.follow',
-        'systme' => 'notifications.system',
+        'like'    => 'notifications.like',
+        'follow'  => 'notifications.follow',
+        'system'  => 'notifications.system',
     ];
 
-    //Unknown types fall back to generic - never crashes
     $component = $componentMap[$item->type] ?? 'notifications.generic';
-
 @endphp
 
 <x-dynamic-component

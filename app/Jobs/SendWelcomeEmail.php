@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Models\User;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+
+class SendWelcomeEmail implements ShouldQueue
+{
+    use Queueable;
+    use Dispatchable;
+    use InteractsWithQueue;
+    use SerializesModels;
+
+
+    //public string $queue   = 'emails';
+    public int    $tries   = 3;
+    public int    $timeout = 30;
+
+    public function __construct(public readonly User $user) {
+        $this->onQueue('emails');
+    }
+
+    public function handle(): void
+    {
+        // Re-fetch to ensure fresh data
+        $user = User::find($this->user->id);
+
+        if (! $user) return;
+
+        \Mail::to($user->email)
+             ->send(new \App\Mail\WelcomeMail($user));
+    }
+
+    public function failed(\Throwable $e): void
+    {
+        \Log::error('Welcome email failed', [
+            'user_id' => $this->user->id,
+            'error'   => $e->getMessage(),
+        ]);
+    }
+
+    public function middleware(): array
+    {
+        return [
+            new RateLimitedByUser(),
+
+            // Built-in: prevent same job from running simultaneously
+            new \Illuminate\Queue\Middleware\WithoutOverlapping($this->user->id),
+
+            // Built-in: rate limit using Laravel's rate limiter
+            new \Illuminate\Queue\Middleware\RateLimited('emails'),
+        ];
+    }
+}

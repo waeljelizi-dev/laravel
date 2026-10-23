@@ -145,6 +145,10 @@ class Post extends Model
         return $query->where('is_featured', true);
     }
 
+    public function scopePending(Builder $query): Builder{
+        return $query->where('status',PostStatus::Pending);
+    }
+
     public function scopeDraft(Builder $query): Builder
     {
         return $query->where('status', PostStatus::Draft);
