@@ -2,10 +2,20 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\PostController;
-use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DashboardController as AdminDashboard;
+use App\Http\Controllers\Admin\PostController as AdminPostController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Admin\CommentController as AdminCommentController;
+use App\Http\Controllers\Admin\CategoryController as AdminCategoryController;
+use App\Http\Controllers\Admin\TagController as AdminTagController;
 use App\Http\Controllers\Auth\ProfileController;
 use App\Http\Controllers\CommentController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\FollowController;
+use App\Http\Controllers\LikeController;
+use App\Http\Controllers\BookmarkController;
+use App\Http\Controllers\SearchController;
 
 //a simple closure route (good for quick testing)
 //Route::get('/',fn() => view('home'))->name('home');
@@ -15,19 +25,88 @@ Route::get('/', [HomeController::class, 'index'])->name('home');
 //resource routes - one line of code to create all the 7 CRUD routes
 Route::resource('posts', PostController::class);
 
+
+//Moderation: editors AND admins
+Route::middleware(['auth', 'can:moderate-content'])
+     ->prefix('admin')->name('admin.')->group(function(){
+     
+     Route::get('/', [AdminDashboard::class, 'index'])->name('dashboard');
+     //Posts
+     Route::get('/posts', [AdminPostController::class, 'index'])->name('posts.index');
+     Route::patch('/posts/{post}/approve', [AdminPostController::class, 'approve'])->name('posts.approve');
+     Route::patch('/posts/{post}/reject',  [AdminPostController::class, 'reject'])->name('posts.reject');
+     Route::patch('/posts/{post}/feature', [AdminPostController::class, 'feature'])->name('posts.feature');
+     Route::get('/posts/{post}/preview', [AdminPostController::class, 'preview'])->name('posts.preview');
+
+     Route::get('/comments', [AdminCommentController::class, 'index'])->name('comments.index');
+     Route::patch('/comments/{comment}/approve', [AdminCommentController::class, 'approve'])->name('comments.approve');
+     Route::delete('/comments/{comment}', [AdminCommentController::class, 'destroy'])->name('comments.destroy');
+     Route::post('/comments/bulk', [AdminCommentController::class, 'bulk'])->name('comments.bulk');
+});
+
 // Admin routes
 Route::prefix('admin')
      ->name('admin.')
      ->middleware(['auth', 'admin'])
      ->group(function () {
+          
+          //Dashboard
+          //Route::get('/', [AdminDashboard::class, 'index'])
+              //->name('dashboard');
 
-         Route::get('/', [DashboardController::class, 'index'])
-              ->name('dashboard');
+          //Posts
+          //Route::get('/posts', [AdminPostController::class, 'index'])
+              //->name('posts.index');
+          //Route::patch('/posts/{post}/approve', [AdminPostController::class, 'approve'])
+              //->name('posts.approve');
+          //Route::patch('/posts/{post}/feature', [AdminPostController::class, 'feature'])
+              //->name('posts.feature');
+          Route::delete('/posts/{post}', [AdminPostController::class, 'destroy'])
+              ->name('posts.destroy');
+
+            // Users
+            Route::get('/users', [AdminUserController::class, 'index'])
+              ->name('users.index');
+            Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole'])
+              ->name('users.role');
+            Route::patch('/users/{user}/toggle-active', [AdminUserController::class, 'toggleActive'])
+              ->name('users.toggle-active');
+
+          //Comments
+          /*Route::get('/comments', [AdminCommentController::class, 'index'])
+              ->name('comments.index');
+          Route::patch('/comments/{comment}/approve', [AdminCommentController::class, 'approve'])
+              ->name('comments.approve');
+          Route::delete('/comments/{comment}', [AdminCommentController::class, 'destroy'])
+              ->name('comments.destroy');
+          Route::post('/comments/bulk', [AdminCommentController::class, 'bulk'])
+              ->name('comments.bulk');*/
+
+          //Categories
+          Route::resource('categories', AdminCategoryController::class)
+               ->only(['index', 'store', 'update', 'destroy'])
+               ->names([
+                  'index'   => 'categories.index',
+                  'store'   => 'categories.store',
+                  'update'  => 'categories.update',
+                  'destroy' => 'categories.destroy',
+               ]);
+          
+          //Tags
+          Route::resource('tags', AdminTagController::class)
+               ->only(['index', 'store', 'update', 'destroy'])
+               ->names([
+                  'index'   => 'tags.index',
+                  'store'   => 'tags.store',
+                  'update'  => 'tags.update',
+                  'destroy' => 'tags.destroy',
+               ]);
+
 
      });
 
 //Route::resource('dashboard', DashboardController::class);
-Route::middleware('auth')->get('/dashboard', fn() => view('dashboard'))->name('dashboard');
+Route::middleware(['auth','active'])->get('/dashboard', fn() => view('dashboard'))->name('dashboard');
 
 Route::middleware('auth')->group(function() {
      Route::get("/profile/edit", [ProfileController::class, 'edit'])
@@ -44,6 +123,24 @@ Route::middleware('auth')->group(function() {
           
      Route::patch('/profile/password', [ProfileController::class, 'updatePassword'])
           ->name('profile.password');
+
+     // Inside the existing auth middleware group
+     Route::post('/users/{profile:username}/follow', [FollowController::class, 'toggle']) 
+          ->name('follow.toggle');
+
+     Route::post('/posts/{post}/like',       [LikeController::class, 'post'])
+          ->name('posts.like');
+     Route::post('/comments/{comment}/like', [LikeController::class, 'comment'])
+          ->name('comments.like');
+
+     Route::get('/bookmarks', [BookmarkController::class, 'index'])->name('bookmarks.index');
+
+     Route::post('/posts/{post}/bookmark', [BookmarkController::class, 'toggle'])
+          ->middleware('throttle:60,1')
+          ->name('posts.bookmark');
+
+     Route::patch('/bookmarks/{post}', [BookmarkController::class, 'updateNote'])
+          ->name('bookmarks.note');
 });
 
 Route::middleware('auth')->group(function () {
@@ -57,6 +154,17 @@ Route::middleware('auth')->group(function () {
          ->name('posts.destroy');
 });
 
+// Public to see the followers and following lists
+Route::get('/users/{profile:username}/followers', [FollowController::class, 'followers'])
+     ->name('profile.followers');
+Route::get('/users/{profile:username}/following', [FollowController::class, 'following'])
+     ->name('profile.following');
+
+//public search route
+Route::get('/search', SearchController::class)
+     ->middleware('throttle:30,1')      // search is the most expensive public route
+     ->name('search');
+
 // Comments — auth required
 Route::middleware('auth')->group(function () {
     Route::post('/posts/{post}/comments', [CommentController::class, 'store'])
@@ -64,6 +172,23 @@ Route::middleware('auth')->group(function () {
 
     Route::delete('/comments/{comment}', [CommentController::class, 'destroy'])
          ->name('comments.destroy');
+});
+
+//notifications - auth required
+Route::middleware('auth')->group(function () {
+
+     Route::post('/notifications/{notification}/read',
+        [NotificationController::class, 'markAsRead'])
+        ->name('notifications.read');
+
+    Route::post('/notifications/read-all',
+        [NotificationController::class, 'markAllAsRead'])
+        ->name('notifications.read-all');
+
+    Route::delete('/notifications/{notification}',
+        [NotificationController::class, 'destroy'])
+        ->name('notifications.destroy');
+
 });
 
 //Named routes - you can give a name to a route to use that name in your code instead of the URL

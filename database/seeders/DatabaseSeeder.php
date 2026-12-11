@@ -16,12 +16,15 @@ class DatabaseSeeder extends Seeder
         // call() runs seeders in sequence — one after another
         // ORDER MATTERS — foreign keys must exist before they're referenced
         $this->call([
-            UserSeeder::class,     // ← must be first, everything references users
-            CategorySeeder::class, // ← posts need categories
-            TagSeeder::class,      // ← posts need tags
-            PostSeeder::class,     // ← needs users + categories to exist
-            CommentSeeder::class,  // ← needs posts + users to exist
-            NotificationSeeder::class, // ← needs users to exist
+            UserSeeder::class,          // ← must be first, everything references users
+            CategorySeeder::class,      // ← posts need categories
+            TagSeeder::class,           // ← posts need tags
+            PostSeeder::class,          // ← needs users + categories to exist
+            FollowSeeder::class,
+            CommentSeeder::class,       // ← needs posts + users to exist
+            LikeSeeder::class,          //<- needs like
+            BookmarkSeeder::class,      // for bookmarks
+            NotificationSeeder::class,  // ← needs users to exist
         ]);
     }
 }

@@ -25,7 +25,6 @@ class TagSeeder extends Seeder
                 'name'  => $name,
                 'slug'  => \Str::slug($name),
                 'color' => sprintf('#%06X', mt_rand(0, 0xFFFFFF)),
-                'post_count' => 0,
             ]);
         }
     }

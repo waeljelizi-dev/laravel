@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Routing\Exceptions\InvalidSignatureException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -24,11 +25,13 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias([
-            'admin'  => \App\Http\Middleware\EnsureUserIsAdmin::class,
-            'active' => \App\Http\Middleware\EnsureUserIsActive::class,
+            'admin'     => \App\Http\Middleware\EnsureUserIsAdmin::class,
+            'active'    => \App\Http\Middleware\EnsureUserIsActive::class,
+            'abilities' => \Laravel\Sanctum\Http\Middleware\CheckAbilities::class,        // needs ALL
+            'ability'   => \Laravel\Sanctum\Http\Middleware\CheckForAnyAbility::class,    // needs ANY
         ]);
     })
-    ->withExceptions(function (Exceptions $exceptions) {
+    /*->withExceptions(function (Exceptions $exceptions) {
         // ── ModelNotFoundException → 404 ───────────────────────
         // When Post::findOrFail() fails — show 404 instead of 500
         $exceptions->render(function (ModelNotFoundException $e, Request $request) {
@@ -93,4 +96,32 @@ return Application::configure(basePath: dirname(__DIR__))
             NotFoundHttpException::class,
         ]);
         
+    })->create();*/
+    ->withExceptions(function (Exceptions $exceptions) {
+        
+        // Everything under /api returns JSON, whatever Accept header was sent.
+        // This one rule fixes 401, 403, 404, 422 and 500 together.
+        $exceptions->shouldRenderJsonWhen(
+            fn (Request $request, \Throwable $e) => $request->is('api/*') || $request->expectsJson()
+        );
+
+        // The one thing worth overriding: Laravel's default 404 message contains
+        // the model class name ("No query results for model [App\Models\Post]").
+        $exceptions->render(function (ModelNotFoundException $e, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => 'Resource not found.'], 404);
+            }
+            // Web: return nothing, and Laravel falls through to errors/404.blade.php
+        });
+
+        // ── Report — send to logging service ──────────────────
+        // Don't report common user errors — only real problems
+        $exceptions->dontReport([
+            AuthenticationException::class,
+            AuthorizationException::class,
+            ModelNotFoundException::class,
+            ValidationException::class,
+            NotFoundHttpException::class,
+            InvalidSignatureException::class,
+        ]);
     })->create();

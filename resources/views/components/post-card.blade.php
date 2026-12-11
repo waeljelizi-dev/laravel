@@ -1,8 +1,8 @@
 {{-- resources/views/components/post-card.blade.php --}}
 
-@props(['post'])
+@props(['post', 'bookmarkedIds' => null])
 
-<article class="bg-white rounded-xl border border-gray-200 overflow-hidden
+<article class="bg-white relative rounded-xl border border-gray-200 overflow-hidden
                 hover:border-gray-300 hover:shadow-sm transition-all duration-200
                 flex flex-col">
 
@@ -23,6 +23,16 @@
             <i class="ti ti-article text-4xl text-gray-300" aria-hidden="true"></i>
         </a>
     @endif
+    @auth
+        @if($bookmarkedIds !== null)
+            <div class="absolute top-3 right-3 z-10 bg-white/90 rounded-full
+                        w-8 h-8 flex items-center justify-center shadow-sm">
+                <x-bookmark-button
+                    :action="route('posts.bookmark', $post)"
+                    :bookmarked="$bookmarkedIds->contains($post->id)" />
+            </div>
+        @endif
+    @endauth
 
     {{-- Content --}}
     <div class="p-5 flex flex-col flex-1">
@@ -77,7 +87,7 @@
 
             {{-- Author --}}
             
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1">
                 @php
                     $username = $post->author->profile->username
                         ? $post->author->profile?->username
@@ -90,7 +100,7 @@
                 @endphp
                 @if($post->relationLoaded('author') && $post->author)
                     <a href="{{ $profileUrl }}"
-                        class="flex items-center gap-3 hover:opacity-80 transition-opacity">
+                        class="flex items-center trancate gap-2 hover:opacity-80 transition-opacity">
                         
                         <img
                             src="{{ $post->author->avatar_url }}"
@@ -105,7 +115,7 @@
             </div>
 
             {{-- Stats --}}
-            <div class="flex items-center gap-3 text-xs text-gray-400">
+            <div class="flex items-center gap-1 text-xs text-gray-400">
 
                 {{-- Published date --}}
                 @if($post->published_at)
@@ -126,6 +136,12 @@
                     </span>
                 @endif
 
+                <span class="flex items-center gap-0.5">
+                    <i class="ti ti-heart text-gray-400" aria-hidden="true"></i>
+                    {{ number_format($post->likes_count)}}
+                </span>
+
+               
             </div>
 
         </div>

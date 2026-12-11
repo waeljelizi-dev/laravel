@@ -2,53 +2,45 @@
 
 namespace App\Notifications;
 
+use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
-class NewFollowerNotification extends Notification
+class NewFollowerNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
-    /**
-     * Create a new notification instance.
-     */
-    public function __construct()
-    {
-        //
+    //public string $queue = 'notifications';
+
+    public function __construct(
+        public readonly User $follower,
+    ) {
+        $this->onQueue('notifications');
     }
 
-    /**
-     * Get the notification's delivery channels.
-     *
-     * @return array<int, string>
-     */
     public function via(object $notifiable): array
     {
-        return ['mail'];
+        // Only database for follow notifications — not worth an email
+        return ['database'];
     }
 
-    /**
-     * Get the mail representation of the notification.
-     */
-    public function toMail(object $notifiable): MailMessage
-    {
-        return (new MailMessage)
-            ->line('The introduction to the notification.')
-            ->action('Notification Action', url('/'))
-            ->line('Thank you for using our application!');
-    }
-
-    /**
-     * Get the array representation of the notification.
-     *
-     * @return array<string, mixed>
-     */
-    public function toArray(object $notifiable): array
+    public function toDatabase(object $notifiable): array
     {
         return [
-            //
+            'type'  => 'follow',
+            'title' => "{$this->follower->name} started following you",
+            'body'  => null,
+            'data'  => [
+                'follower_id'       => $this->follower->id,
+                'follower_username' => $this->follower->profile?->username,
+                'follower_url'      => $this->follower->profile?->username
+                    ? route('profile.show', $this->follower->profile->username)
+                    : '#',
+            ],
         ];
     }
+
+
 }

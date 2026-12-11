@@ -19,6 +19,8 @@ class HandlePostPublished
         Cache::forget('home.posts');
 
         //2- notify followers in the background (slow - use queue)
+        //NotifyFollowers::dispatchSync($post);
+
         NotifyFollowers::dispatch($post);
     }
 }

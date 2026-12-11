@@ -424,7 +424,7 @@ You can use basic HTML tags for formatting:
                            flex items-center gap-2"
                 >
                     <i class="ti ti-world-upload" aria-hidden="true"></i>
-                    Publish
+                    @can('publish-posts') Publish @else Submit for review @endcan 
                 </button>
 
             </div>

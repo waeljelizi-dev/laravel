@@ -1,8 +1,8 @@
 {{-- resources/views/components/post-card-featured.blade.php --}}
 
-@props(['post'])
+@props(['post', 'bookmarkedIds' => null])
 
-<article class="bg-white rounded-xl border border-blue-200 overflow-hidden
+<article class="bg-white relative rounded-xl border border-blue-200 overflow-hidden
                 hover:shadow-md transition-all duration-200 flex flex-col
                 md:flex-col">
 
@@ -21,6 +21,16 @@
                 <i class="ti ti-star text-4xl text-blue-300" aria-hidden="true"></i>
             </div>
         @endif
+        @auth
+            @if($bookmarkedIds !== null)
+                <div class="absolute top-3 right-3 z-10 bg-white/90 rounded-full
+                            w-8 h-8 flex items-center justify-center shadow-sm">
+                    <x-bookmark-button
+                        :action="route('posts.bookmark', $post)"
+                        :bookmarked="$bookmarkedIds->contains($post->id)" />
+                </div>
+            @endif
+        @endauth
     </a>
 
     {{-- Content --}}
@@ -74,6 +84,10 @@
                 <span class="flex items-center gap-1">
                     <i class="ti ti-eye" aria-hidden="true"></i>
                     {{ number_format($post->views_count) }}
+                </span>
+                <span class="flex items-center gap-1.5">
+                    <i class="ti ti-heart text-gray-400" aria-hidden="true"></i>
+                    {{ number_format($post->likes_count)}}
                 </span>
             </div>
 

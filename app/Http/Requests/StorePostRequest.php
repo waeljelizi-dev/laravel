@@ -78,7 +78,7 @@ class StorePostRequest extends FormRequest
             'tags' => [
                 'nullable',
                 'array',
-                'min:5', //max 5 tags per post
+                'max:5', //max 5 tags per post
             ],
             'tags.*' => [
                 //each tag ID must exist in the tags table

@@ -41,6 +41,26 @@
                         {{ $profile->user->role->label() }}
                     </span>
 
+                    {{-- Follow button guests go to login page, ownder see Edit, others see Follow--}}
+                    @guest
+                        <a href="{{ route('login') }}"
+                            class="text-xs bg-gray-900 text-white px-4 py-1.5 rounded-full
+                            holver:bg-gray-700 cursor-pointer">Follow</a>
+                    @endguest
+                    @auth
+                        @if(auth()->id() !== $profile->user_id)
+                            <form action="{{ route('follow.toggle', $profile) }}" method="POST">
+                                @csrf
+                                <button type="submit"
+                                        class="text-xs px-4 py-1.5 rounded-full transition-colors
+                                            {{ $isFollowing
+                                                ? 'cursor-pointer border border-gray-300 text-gray-700 hover:border-red-300 hover:text-red-600'
+                                                : 'bg-gray-900 text-white hover:bg-gray-700 cursor-pointer' }}">
+                                    {{ $isFollowing ? 'Following' : 'Follow' }}
+                                </button>
+                            </form>
+                        @endif
+                    @endauth
                     {{-- Edit button — only visible to the owner --}}
                     @if(auth()->id() === $profile->user_id)
                         <a href="{{ route('profile.edit') }}"
@@ -144,7 +164,7 @@
         {{-- ── Stats row ────────────────────────────────────── --}}
         <div class="grid grid-cols-3 gap-4 mt-8 pt-6 border-t border-gray-100">
 
-            <div class="text-center">
+            <div class="text-center py-2">
                 <p class="text-2xl font-bold text-gray-900">
                     {{ number_format($posts->total()) }}
                 </p>
@@ -153,19 +173,22 @@
                 </p>
             </div>
 
-            <div class="text-center border-x border-gray-100">
+            <a href="{{ route('profile.followers', $profile) }}" 
+                class="text-center py-2 border-x 
+                    border-gray-100 hover:bg-gray-50 transition-colors">
                 <p class="text-2xl font-bold text-gray-900">
                     {{ number_format($profile->follower_count) }}
                 </p>
                 <p class="text-xs text-gray-400 mt-1">Followers</p>
-            </div>
+</a>
 
-            <div class="text-center">
+            <a href="{{ route('profile.following', $profile) }}" 
+                class="text-center py-2 hover:bg-gray-50 transition-colors">
                 <p class="text-2xl font-bold text-gray-900">
                     {{ number_format($profile->following_count) }}
                 </p>
                 <p class="text-xs text-gray-400 mt-1">Following</p>
-            </div>
+            </a>
 
         </div>
 

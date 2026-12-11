@@ -3,8 +3,31 @@
 namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use App\Models\User;
 
 abstract class TestCase extends BaseTestCase
 {
-    //
+    //Runs after the app boots but BEFORE RefreshDatabase wipes anything
+    protected function refreshApplication()
+    {
+        parent::refreshApplication();
+
+        $connection = config('database.default');
+        $database = (string) config("database.connections.{$connection}.database");
+
+        if($database !== ':memory:' && !str_contains($database, 'test')){
+            throw new \RuntimeException(
+                "Refusing to run tests against '$database'. " .
+                "Point DB_DATABASE at a database with 'test' in its name, or use :memory:."
+            );
+        }
+    }
+
+    //Used by almost every feature test: create a user and act as them
+    protected function signIn(?User $user = null): User 
+    {
+        $user ??= User::factory()->create();
+        $this->actingAs($user);
+        return $user;
+    }
 }

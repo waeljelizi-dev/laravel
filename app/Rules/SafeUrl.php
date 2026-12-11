@@ -26,7 +26,19 @@ class SafeUrl implements ValidationRule
         }
 
         // Extract host
-        $host = parse_url($value, PHP_URL_HOST);
+        // app/Rules/SafeUrl.php, replace the host handling and the loop
+
+        $host = strtolower((string) parse_url($value, PHP_URL_HOST));
+        $host = preg_replace('/^www\./', '', $host);          // remove the PREFIX, not a set of characters
+
+        foreach ($this->blockedDomains as $blocked) {
+            // The domain itself, or a real subdomain (note the dot)
+            if ($host === $blocked || str_ends_with($host, '.' . $blocked)) {
+                $fail("The {$attribute} points to a blocked domain.");
+                return;
+            }
+        }
+        /*$host = parse_url($value, PHP_URL_HOST); 
         $host = strtolower(ltrim($host ?? '', 'www.'));
 
         foreach ($this->blockedDomains as $blocked) {
@@ -34,7 +46,9 @@ class SafeUrl implements ValidationRule
                 $fail("The {$attribute} points to a blocked domain.");
                 return;
             }
-        }
+        }*/
+
+        
 
         // Block IP addresses as URLs
         if (filter_var($host, FILTER_VALIDATE_IP)) {

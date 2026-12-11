@@ -12,6 +12,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use App\Notifications\PostPublishedNotification;
 
 class NotifyFollowers implements ShouldQueue
 {
@@ -33,13 +34,22 @@ class NotifyFollowers implements ShouldQueue
 
         // For now — notify all active users except the author
         // Module 6 adds proper follower relationships
-        User::active()
-            ->where('id', '!=', $post->user_id)
-            ->select('id') // only need IDs — efficient
-            ->chunk(100, function ($users) use ($post) {
+        //User::active()
+        //    ->where('id', '!=', $post->user_id)
+        $post->author->followers()
+            ->where('is_active', true)
+            //->select('id') // only need IDs — efficient
+            ->chunk(50, function ($followers) use ($post) {
+                foreach($followers as $follower){
+                    //notify() respects via() - sends to correct channels
+                    //ShouldQueue on the notification = each one queued separately
+                    $follower->notify(new PostPublishedNotification($post));
+                }
+                
+                
                 // chunk(100) — process 100 users at a time
                 // Never loads all users into memory at once
-                $notifications = $users->map(fn($user) => [
+               /*$notifications = $users->map(fn($user) => [
                     'user_id'    => $user->id,
                     'type'       => 'system',
                     'title'      => "{$post->author->name} published a new post",
@@ -53,7 +63,7 @@ class NotifyFollowers implements ShouldQueue
                 ])->toArray();
 
                 // Bulk insert — one query per chunk
-                Notification::insert($notifications);
+                Notification::insert($notifications);*/
             });
     }
 

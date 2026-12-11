@@ -60,8 +60,9 @@ class RegisterController extends Controller
         Auth::login($user);
 
          // Dispatch welcome email job — runs in background after response
-        SendWelcomeEmail::dispatchAfterResponse($user);
-
+        //SendWelcomeEmail::dispatchAfterResponse($user);
+        SendWelcomeEmail::dispatch($user);
+        
         // Send to dashboard
         return redirect()->route('dashboard');
     }

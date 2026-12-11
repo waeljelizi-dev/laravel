@@ -10,13 +10,13 @@
     {{-- Search and filters --}}
     <form method="GET" action="{{ route('posts.index') }}"
             class="flex gap-3 mb-8 flex-wrap">
-        <input 
+        {{-- <input 
             type="text"
             name="search"
             value="{{ request('search') }}"
             placeholder="Search posts.."
             class="form-input flex-1 min-w-0"
-        />
+        /> --}}
 
         <select name="category" class="form-input w-auto">
             <option value="">All categories</option>
@@ -55,13 +55,14 @@
             <x-dynamic-component
                 :component="$post->is_featured ? 'post-card-featured': 'post-card'"
                 :post="$post"
+                :bookmarked-ids="$bookmarkedIds"
             />
         @empty
             <div class="col-span-3 text-center py-16">
                 <i class="ti ti-article-off text-5xl text-gray-200"
                     aria-hidden="true"></i>
                 <p class="text-gray-500 mt-4 font-medium">No posts found</p>
-                @if(request()->hasAny(['search', 'category']))
+                @if(request()->hasAny([{{-- 'search', --}} 'category']))
                     <a href="{{ route('posts.index') }}"
                         class="text-sm text-blue-600 hover:underline mt-2 inline-block">
                         Clear filters

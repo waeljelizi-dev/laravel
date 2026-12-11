@@ -7,6 +7,7 @@ use App\Enums\PostStatus;
 use App\Models\Post;
 use App\Models\Tag;
 use App\Models\Category;
+use App\Models\Comment;
 use Illuminate\View\View;
 use App\Http\Requests\StorePostRequest;
 use App\Http\Requests\UpdatePostRequest;
@@ -95,8 +96,8 @@ class PostController extends Controller
             // ✅ Boolean check — does it have featured image
             ->withExists('comments as has_comments')
             ->published()
-            ->when($request->filled('search'),
-                fn($q) => $q->search($request->search))
+            /*->when($request->filled('search'),
+                fn($q) => $q->search($request->search))*/
             ->when($request->filled('category'),
                 fn($q) => $q->forCategory($request->category))
             ->when($request->filled('tag'), fn($q) =>
@@ -106,10 +107,13 @@ class PostController extends Controller
             ->paginate(12)
             ->withQueryString();
         }else{
+
             // No filters — use cache
             $posts = Cache::remember(
                 'posts.index:page:' . $request->get('page', 1),
                 300,
+                //$cacheKey,
+                //$ttl,
                 fn() => Post::with('author.profile', 'category', 'tags')
                             ->withCount('comments')
                             ->published()
@@ -134,9 +138,11 @@ class PostController extends Controller
         $categories = $this->cache->getCategories();
         $popularTags = $this->cache->getPopularTags();
         
-        
+        $bookmarkedIds = auth()->check()
+            ? auth()->user()->bookmarkedIds($posts->getCollection()->pluck('id'))
+            : null;
         //pass data to the view using compact
-        return view('posts.index',compact('posts','categories', 'popularTags'));
+        return view('posts.index',compact('posts','categories', 'popularTags', 'bookmarkedIds'));
     }
 
     /**
@@ -176,6 +182,18 @@ class PostController extends Controller
             ->store('covers', 'public');
     }
 
+
+    private function resolveStatus(string $requested, ?Post $post = null): string{
+        //Drafts , and anything an editor does, pass through untouched
+        if($requested !== 'published' || auth()->user()->is_editor){
+            return $requested;
+        }
+
+        //Already-live posts stay live when the author edits them
+        //(to force re-view on every edit, just return 'pending' here)
+        return $post?->status === PostStatus::Published ? 'published': 'pending';
+    }
+
     /**
      * Store a newly created resource in storage.
      */
@@ -200,7 +218,7 @@ class PostController extends Controller
         // $request->validated() returns ONLY the fields that passed
         // validation — nothing extra, nothing missing
         $validated = $request->validated();
-
+        $validated['status'] = $this->resolveStatus($validated['status']);
         //$validated['cover_image'] = $this->handleCoverImageUpload($request);
 
         // Handle cover image upload
@@ -233,7 +251,11 @@ class PostController extends Controller
             $post->tags()->sync($validated['tags']);
         }
 
-
+        $message = match($post->status){
+            PostStatus::Pending => 'Your post was submitted for review',
+            PostStatus::Published => 'Post published.',
+            default             => 'Draft saved.',
+        };
         //Process the cover image in the background
         if(isset($rawPath)){
             ProcessCoverImage::dispatch($post, $rawPath);
@@ -247,7 +269,8 @@ class PostController extends Controller
         }
         return redirect()
             ->route('posts.show', $post)
-            ->with('success', "Post \"{$post->title}\" created successfully.");
+            ->with('success', $message);
+            //->with('success', "Post \"{$post->title}\" created successfully.");
     }
 
     /**
@@ -293,7 +316,7 @@ class PostController extends Controller
         //Use cached version for published posts
         if($post->is_published){
             $post = $this->cache->getPost($post->slug);
-        }else{
+        }
             //-------------------------------------------------------
             // Load everything the view needs — no lazy loading
             $post->load([
@@ -306,7 +329,7 @@ class PostController extends Controller
                     ->whereNull('parent_id') // top-level only
                     ->latest(),
             ]);
-        }
+        
 
         /*// Increment view count atomically
         $post->increment('views_count');*/
@@ -331,8 +354,15 @@ class PostController extends Controller
                    
         $related = $this->cache->getRelatedPosts($post);
 
+        $user = auth()->user();
+        $likedPost = $post->isLikedBy($user);
+        $likedCommentIds = $user
+            ? $user->likedIds(Comment::class, $post->approvedComments->pluck('id'))
+            : collect();
 
-        return view('posts.show', compact('post', 'related'));
+        $bookmarked = $user?->isBookmarked($post->id) ?? false;
+
+        return view('posts.show', compact('post', 'related', 'likedPost', 'likedCommentIds', 'bookmarked'));
     }
 
     /**
@@ -381,7 +411,7 @@ class PostController extends Controller
         //Authorization already handled in UpdatePostRequest::authorize()
         //Validation already ran $request->validated() is clean data
         $validated = $request->validated();
-
+        $validated['status'] = $this->resolveStatus($validated['status'], $post);
         /*$validated['cover_image'] = $this->handleCoverImageUpload(
                 $request,
                 $post->cover_image //pass existing so it's deleted if replaced
@@ -420,9 +450,9 @@ class PostController extends Controller
         $post->tags()->sync($validated['tags'] ?? []);
 
         //Only fires when the post is published
-        if(! $wasPublished && $post->fresh()->is_published) {
+        /*if(! $wasPublished && $post->fresh()->is_published) {
             PostPublished::dispatch($post->fresh()->load('author'));
-        }
+        }*/
         return redirect()
             ->route('posts.show', $post)
             ->with('success', 'Post updated successfully.');
@@ -435,7 +465,7 @@ class PostController extends Controller
     {
         $this->authorize('delete', $post);
         //Delete cover image from disk
-        $this->imageService->delete($post->cover_image);
+        //$this->imageService->delete($post->cover_image);
         $post->delete();
 
         return redirect()

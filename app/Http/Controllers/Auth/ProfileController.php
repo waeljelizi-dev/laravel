@@ -45,7 +45,11 @@ class ProfileController extends Controller
                     ->latest('published_at')
                     ->paginate(9);
 
-        return view('profile.show', compact('profile', 'posts'));
+        $isFollowing = auth()->check()
+            && auth()->id() !== $profile->user_id
+            && auth()->user()->isFollowing($profile->user_id);
+
+        return view('profile.show', compact('profile', 'posts', 'isFollowing'));
     }
 
     // GET /profile

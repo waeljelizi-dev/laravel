@@ -15,12 +15,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Str;
+use App\Models\Concerns\Likeable;
+use Laravel\Scout\Searchable;
 
 class Post extends Model
 {
     use HasFactory;
     use SoftDeletes;
-
+    use Likeable;
+    use Searchable;
     // ── Configuration ──────────────────────────────────────────
 
     protected $fillable = [
@@ -90,8 +93,14 @@ class Post extends Model
             }
         });
 
-        static::deleting(function (Post $post) {
+        /*static::deleting(function (Post $post) {
             if ($post->cover_image) {
+                Storage::disk('public')->delete($post->cover_image);
+            }
+        });*/
+
+        static::forceDeleted(function (Post $post){
+            if($post->cover_image){
                 Storage::disk('public')->delete($post->cover_image);
             }
         });
@@ -213,6 +222,13 @@ class Post extends Model
                 ->where('is_approved', true);
     }   
 
+
+    //bookmarks relationship
+    public function bookmarkedBy(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'bookmarks')->withTimestamps();
+    }
+
     // ── Business Logic Methods ─────────────────────────────────
 
     public function publish(): bool
@@ -256,5 +272,24 @@ class Post extends Model
     {
         return $user->id === $this->user_id
             || in_array($user->role, ['admin', 'editor']);
+    }
+
+
+    //Which colums to search, with the database engine, the array keys are
+    //used as column names in the SQL, so they must be real columns
+    public function toSearchableArray(): array{
+        return [
+            'title' => $this->title,
+            'excerpt' => $this->excerpt,
+            //These values are what an external engine would index. The database
+            //engine ignores them and searches the raw columns.
+            'body'  => strip_tags($this->body),
+        ];
+    }
+
+    //Decides What goes into an external index. Only published posts.
+    // (The database engine has no index, so it ignores this, see *GOTCHAS*.)
+    public function shouldBeSeachable(): bool{
+        return $this->status === PostStatus::Published;
     }
 }

@@ -32,18 +32,27 @@ class CommentController extends Controller
         // Increment counter
         Cache::put($key, $attempts + 1, $window);
 
+        $approved = $request->user()->isTrustedCommenter();
+
         $comment = $post->comments()->create([
             'user_id'     => auth()->id(),
             'body'        => $request->body,
-            'is_approved' => true, // auto-approve for now
+            'is_approved' => $approved,//true, // auto-approve for now
                                    // Module 5 adds moderation queue
             'ip_address'  => $request->ip(),
         ]);
         //Fires event - listener handle notifications
-        CommentPosted::dispatch($comment->load('author'), $post);
+        //only notify the post author once the comment is actually visible
+        if($approved){
+            CommentPosted::dispatch(
+                $comment->load('author'),
+                $post
+            );
+        }
+        
         return redirect()
             ->to(route('posts.show', $post) . '#comments')
-            ->with('success', 'Comment posted.');
+            ->with('success', $approved ? 'Comment posted.' : 'Your comment is awaiting moderation.');
     }
 
     // DELETE /comments/{comment}

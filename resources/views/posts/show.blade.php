@@ -151,7 +151,7 @@
                             @if($post->author->profile?->username)
                                 &commat;{{ $post->author->profile->username }} ·
                             @endif
-                            {{ $post->published_at->format('M d, Y') }}
+                            {{ $post->published_at?->format('M d, Y') ?? 'Not published yet' }}
                         </p>
                     </div>
                 </a>
@@ -169,6 +169,15 @@
                     <i class="ti ti-message" aria-hidden="true"></i>
                     {{ $post->approvedComments->count() }}
                 </span>
+                {{-- Post --}}
+                <x-like-button
+                    :action="route('posts.like', $post)"
+                    :liked="$likedPost"
+                    :count="$post->likes_count" />
+                <x-bookmark-button
+                    :action="route('posts.bookmark', $post)"
+                    ::bookmarked="$bookmared"
+                />
 
                 {{-- Actions for post owner / admin --}}
                 @can('update', $post)
@@ -383,6 +392,13 @@
                                     {{ Str::plural('reply', $comment->replies_count) }}
                                 </p>
                             @endif
+                            
+                            {{-- Inside the @forelse comment loop --}}
+                            <x-like-button
+                                :action="route('comments.like', $comment)"
+                                :liked="$likedCommentIds->contains($comment->id)"
+                                :count="$comment->likes_count"
+                            />
 
                             {{-- Delete button for owner or admin --}}
                             @if(auth()->check() &&

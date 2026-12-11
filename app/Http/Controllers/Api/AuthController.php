@@ -11,11 +11,12 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use App\Http\Resources\V1\MeResource;
 
 class AuthController extends Controller
 {
     // POST /api/login
-    public function login(Request $request): JsonResponse
+    public function login(Request $request): MeResource
     {
         $request->validate([
             'email'    => ['required', 'email'],
@@ -43,15 +44,17 @@ class AuthController extends Controller
 
         // Create a token
         // The name identifies which device/app the token belongs to
-        $token = $user->createToken(
+        /*$token = $user->createToken(
             name: $request->device ?? 'api-token',
             abilities: ['*'], // all abilities — narrow this per use case
-        );
+        );*/
+
+        $token = $user->createToken($request->device ?? 'api-token', ['*']);
 
         // Load profile for the response
         $user->load('profile');
 
-        return response()->json([
+       /*return response()->json([
             'token' => $token->plainTextToken,
             // plainTextToken = '1|abc123...' — only available right now
             // After this response it's gone — the DB stores the hash only
@@ -63,12 +66,14 @@ class AuthController extends Controller
                 'avatar'   => $user->avatar_url,
                 'role'     => $user->role->value,
             ],
-        ]);
+        ]);*/
+        return (new MeResource($user->loadMissing('profile')))
+            ->additional(['token' => $token->plainTextToken]);   // { "data": {...}, "token": "1|..." }
     }
 
 
     // POST /api/register
-    public function register(Request $request): JsonResponse
+    public function register(Request $request): MeResource
     {
         $validated = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
@@ -85,7 +90,7 @@ class AuthController extends Controller
 
         $user->load('profile');
 
-        return response()->json([
+        /*return response()->json([
             'token' => $token->plainTextToken,
             'user'  => [
                 'id'       => $user->id,
@@ -95,13 +100,17 @@ class AuthController extends Controller
                 'avatar'   => $user->avatar_url,
                 'role'     => $user->role->value,
             ],
-        ], 201);
+        ], 201);*/
+
+        // A freshly created model automatically produces HTTP 201
+        return (new MeResource($user->load('profile')))
+            ->additional(['token' => $token->plainTextToken]);
     }
 
      // GET /api/user
-    public function me(Request $request): JsonResponse
+    public function me(Request $request): MeResource
     {
-        $user = $request->user()->load('profile');
+        /*$user = $request->user()->load('profile');
 
         return response()->json([
             'id'         => $user->id,
@@ -114,7 +123,11 @@ class AuthController extends Controller
             'is_editor'  => $user->is_editor,
             'verified'   => $user->hasVerifiedEmail(),
             'created_at' => $user->created_at->toISOString(),
-        ]);
+        ]);*/
+
+        // Sanctum's guard doesn't fire the Authenticated event our web code
+        // relies on to load the profile, so load it here.
+        return new MeResource($request->user()->loadMissing('profile'));
     }
 
      // POST /api/logout — revoke current token only

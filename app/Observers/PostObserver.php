@@ -3,9 +3,11 @@
 namespace App\Observers;
 
 use App\Models\Post;
+use App\Models\User;
 use App\Events\PostPublished;
 use App\Enums\PostStatus;
 use App\Services\CacheService;
+use App\Notifications\PostSubmittedNotification;
 
 class PostObserver
 {
@@ -20,6 +22,7 @@ class PostObserver
     public function created(Post $post): void
     {
         $this->cache->bustPostCaches($post);
+        $this->notifyEditorsIfPending($post);
         \Log::info('Post created', ['id' => $post->id]);
     }
 
@@ -33,9 +36,12 @@ class PostObserver
         $this->cache->bustPostCaches($post);
 
         //Auto-fire PostPublished when statis changes to published
-        if($post->wasChanged('status') &&
-            $post->status === PostStatus::Published){
-            PostPublished::dispatch($post);
+        if($post->wasChanged('status')){
+            $this->notifyEditorsIfPending($post);
+            
+            if($post->status === PostStatus::Published){
+                PostPublished::dispatch($post);
+            }
         }
     }
 
@@ -43,13 +49,13 @@ class PostObserver
      * Handle the Post "deleted" event.
      */
     //Fires before a post is deleted
-    public function deleting(Post $post): void
+    /*public function deleting(Post $post): void
     {   
         //Clean up files - already in booted() but could move here
         if($post->cover_image){
             \Storage::disk('public')->delete($post->cover_image);
         }
-    }
+    }*/
 
     public function deleted(Post $post): void
     {
@@ -63,5 +69,19 @@ class PostObserver
     public function restored(Post $post): void
     {
         \Log::info('Post restored', ['id' => $post->id]);
+    }
+
+    private function notifyEditorsIfPending(Post $post): void
+    {
+        if ($post->status !== PostStatus::Pending) {
+            return;
+        }
+
+        $editors = User::editors()->where('id', '!=', $post->user_id)->get();
+
+        \Illuminate\Support\Facades\Notification::send(
+            $editors,
+            new PostSubmittedNotification($post->loadMissing('author'))
+        );
     }
 }

@@ -6,6 +6,7 @@ namespace App\Models;
 use App\Enums\UserRole;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Builder;
+use App\Models\Comment;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -13,8 +14,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Storage;
-
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Support\Collection;
 
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -172,6 +175,11 @@ class User extends Authenticatable implements MustVerifyEmail
         );
     }
 
+    public function isTrustedCommenter(): bool{
+        return $this->is_editor
+            || $this->comments()->where('is_approved', true)->count() >= 3;
+    }
+
     // Mutator — always lowercase and trim email
     protected function email(): Attribute
     {
@@ -217,6 +225,26 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->hasMany(Notification::class)
                     ->whereNull('read_at');
+    }
+
+    //Users THE user follows
+    //Related pivot my key other key
+    public function following(): BelongsToMany{
+        return $this->belongsToMany(User::class, 'follows', 'follower_id', 'following_id')
+            ->withTimestamps();
+    }
+
+    //Users who follow THIS user: same pivot, keys swapped
+    public function followers():BelongsToMany{
+        return $this->belongsToMany(User::class, 'follows', 'following_id', 'follower_id')
+            ->withTimestamps();
+    }
+
+    //Posts this user saved
+    public function bookmarkedPosts(): BelongsToMany{
+        return $this->belongsToMany(Post::class, 'bookmarks')
+            ->withPivot('note') //without this, $post->pivot->note doesn't exists
+            ->withTimestamps();
     }
 
     //local scopes-----------------------------
@@ -281,4 +309,92 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return $this->id === $model->{$foreignKey};
     }
+
+
+    //Helpers----------------------
+    public function isFollowing(int $userId): bool{
+        //Runs an EXISTS query. Never loads the whole following list
+        return $this->following()->wherePivot('following_id', $userId)->exists();
+    }
+
+    //Returns true if the user is now following, false if they just unfollowed
+    public function toggleFollow(int $targetId): bool
+    {
+        return DB::transaction(function () use ($targetId) {
+            $result   = $this->following()->toggle($targetId);
+            $attached = count($result['attached']) > 0;
+
+            $this->syncFollowCounts($targetId);
+
+            return $attached;
+        });
+    }
+
+    private function syncFollowCounts(int $targetId): void
+    {
+        // Update through the Profile query builder, not $this->profile.
+        // That avoids triggering a lazy load.
+        Profile::where('user_id', $targetId)->update([
+            'follower_count' => DB::table('follows')
+                                ->where('following_id', $targetId)->count(),
+        ]);
+
+        Profile::where('user_id', $this->id)->update([
+            'following_count' => DB::table('follows')
+                                ->where('follower_id', $this->id)->count(),
+        ]);
+    }
+
+    //Helpers for like
+    public function likes(): HasMany
+    {
+        return $this->hasMany(Like::class);
+    }
+
+    // Which of these IDs has this user liked? ONE query for a whole list.
+    public function likedIds(string $modelClass, iterable $ids): Collection
+    {
+        return $this->likes()
+            ->where('likeable_type', (new $modelClass)->getMorphClass())  // 'post' / 'comment'
+            ->whereIn('likeable_id', collect($ids)->all())
+            ->pluck('likeable_id');
+    }
+
+
+    //helpers for bookmarks
+    // One EXISTS query. Use for a single post (the show page).
+    public function isBookmarked(int $postId): bool
+    {
+        return $this->bookmarkedPosts()->wherePivot('post_id', $postId)->exists();
+    }
+
+    // Which of these post IDs has this user saved? ONE query for a whole list.
+    public function bookmarkedIds(iterable $postIds): Collection
+    {
+        return DB::table('bookmarks')
+                ->where('user_id', $this->id)
+                ->whereIn('post_id', collect($postIds)->all())
+                ->pluck('post_id');
+    }
+
+    // true = now bookmarked, false = bookmark removed
+    public function toggleBookmark(int $postId): bool
+    {
+        // detach($id) returns how many rows it deleted
+        if ($this->bookmarkedPosts()->detach($postId) > 0) {
+            return false;
+        }
+
+        // insertOrIgnore, not attach(): if two clicks race, the second one hits the
+        // composite PK and is silently skipped instead of throwing a 500
+        DB::table('bookmarks')->insertOrIgnore([
+            'user_id'    => $this->id,
+            'post_id'    => $postId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return true;
+    }
+
 }

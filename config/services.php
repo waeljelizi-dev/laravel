@@ -35,4 +35,6 @@ return [
         ],
     ],
 
+    'webhook' => ['url' => env('POST_WEBHOOK_URL')],
+
 ];

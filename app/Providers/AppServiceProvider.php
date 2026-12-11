@@ -10,6 +10,7 @@ use App\Policies\CommentPolicy;
 use App\Models\User;
 use App\Models\Post;
 use App\Models\Category;
+use App\Models\Comment;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Event;
 use App\Listeners\FlushPostCache;
@@ -19,6 +20,10 @@ use App\Events\PostPublished;
 use App\Events\CommentPosted;
 use App\Observers\CategoryObserver;
 use App\Observers\PostObserver;
+use App\Observers\CommentObserver;
+use App\Notifications\Channels\DatabaseChannel;
+use Illuminate\Notifications\ChannelManager;
+use Illuminate\Database\Eloquent\Relations\Relation;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -38,14 +43,29 @@ class AppServiceProvider extends ServiceProvider
 
         Model::preventLazyLoading(!app()->isProduction());
 
+
+        //Notification Channel
+        //Override the 'database' channel with out custom one
+        $this->app->extend(ChannelManager::class, function($manager){
+            $manager->extend('database', fn() => new DatabaseChannel());
+            return $manager;
+        });
+
         //Observer
         Post::observe(PostObserver::class);
         Category::observe(CategoryObserver::class);
-
+        Comment::observe(CommentObserver::class);
         // ── Policies ───────────────────────────────────────────
         Gate::policy(Post::class,    PostPolicy::class);
         Gate::policy(Comment::class, CommentPolicy::class);
 
+
+        //Like
+        Relation::enforceMorphMap([
+            'post'  => Post::class,
+            'comment' => Comment::class,
+            'user'      => User::class, //required: Sanctum's token table is polymorphic
+        ]);
         // ── Gates ──────────────────────────────────────────────
 
         // Super-admin bypass — runs before every gate AND policy
@@ -72,6 +92,9 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('publish-posts', function (User $user) {
             return $user->is_editor;
         });
+
+        //The editors can reach the queues
+        Gate::define('moderate-content', fn(User $user) => $user->is_editor);
 
         // Can user moderate comments?
         Gate::define('moderate-comments', function (User $user) {

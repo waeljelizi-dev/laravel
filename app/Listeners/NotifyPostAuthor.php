@@ -6,6 +6,7 @@ use App\Events\CommentPosted;
 use App\Models\Notification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Str;
+use App\Notifications\CommentPostedNotification;
 
 class NotifyPostAuthor implements ShouldQueue
 {
@@ -26,7 +27,15 @@ class NotifyPostAuthor implements ShouldQueue
             return;
         }
 
-        Notification::create([
+        //$post->author must be loaded
+        $author = $post->author ?? $post->load('author')->author;
+
+        //Use Laravel's notification system
+        $author->notify(
+            new CommentPostedNotification($comment, $post)
+        );
+
+        /*Notification::create([
             'user_id'   => $post->user_id,
             'type'      => 'comment',
             'title'     => "{$comment->author->name} commented on your post",
@@ -36,6 +45,6 @@ class NotifyPostAuthor implements ShouldQueue
                 'post_id'       => $post->id,
                 'post_url'      => route('posts.show', $post) . '#comment-'.$comment->id 
             ],
-        ]);
+        ]);*/
     }
 }

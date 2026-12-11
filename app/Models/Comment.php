@@ -9,11 +9,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use App\Models\Concerns\Likeable;
 
 class Comment extends Model
 {
 
     use HasFactory;
+    use SoftDeletes;
+    use Likeable;
     //--Configuration-----------------------------
     protected $fillable = [
         'post_id',
@@ -45,7 +48,7 @@ class Comment extends Model
     ];
     //--Lifecycle hooks---------------------------
 
-    protected static function booted(): void
+    /*protected static function booted(): void
     {
         // When a comment is approved, increment the post's comment count
         static::updated(function (Comment $comment) {
@@ -64,7 +67,7 @@ class Comment extends Model
                 $comment->post->decrement('comments_count');
             }
         });
-    }
+    }*/
 
     //--Accessors----------------------------------
 
@@ -155,8 +158,9 @@ class Comment extends Model
      // Reject and soft delete
     public function reject(): bool
     {
-        $this->update(['is_approved' => false]);
-        return $this->delete();
+        //$this->update(['is_approved' => false]);
+        //Soft delete: recoverable, and prune:soft-deletes removes it later
+        return (bool) $this->delete();
     }
     
     // Check if user owns this comment

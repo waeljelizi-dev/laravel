@@ -36,12 +36,12 @@
     @include('partials.navbar')
 
     {{-- Page layout — notification sidebar always on the right for logged-in users --}}
-    <div class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
+    <div class="flex-1 max-w-7xl w-full mx-auto px-4 py-8">
         @auth
             {{-- Two-column: content + notification sidebar --}}
             <div class="flex gap-8 items-start">
 
-                <main class="flex-1 min-w-0">
+                <main class="flex-1 min-w-0 p-10">
                     @include('partials.flash-messages')
                     @yield('content')
                 </main>

@@ -1,9 +1,13 @@
 <?php
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Tests\TestCase; 
+use App\Models\Post;
 
-class CacheTesT{
-    
+class CacheTest extends TestCase{
+    use RefreshDatabase;
     public function test_home_page_caches_posts(): void
     {
         Cache::spy(); // spy — records all calls but doesn't fake

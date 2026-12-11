@@ -49,7 +49,7 @@ class TagFactory extends Factory
             'name'  => $name,
             'slug'  => Str::slug($name),
             'color' => fake()->safeHexColor(),
-            'post_count' => 0,
+            //'post_count' => 0,
         ];
     }
 }
