@@ -4,6 +4,8 @@ namespace Tests;
 
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -29,5 +31,19 @@ abstract class TestCase extends BaseTestCase
         $user ??= User::factory()->create();
         $this->actingAs($user);
         return $user;
+    }
+
+    protected function countQueries(\Closure $callback): int 
+    {
+        Cache::flush(); //every measurement starts cold, so a warm cache can't hide a regression
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        
+        $callback;
+        
+        $count = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $count;
     }
 }
